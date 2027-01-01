@@ -9,6 +9,8 @@
 mod util;
 mod dark_mode;
 mod data_transfer;
+#[cfg(test)]
+mod dead_key_check;
 mod definitions;
 mod dpi;
 mod event_loop;

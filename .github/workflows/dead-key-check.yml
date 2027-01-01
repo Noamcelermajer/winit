@@ -1,0 +1,53 @@
+name: Dead key check
+
+on:
+  push:
+    branches: [ci-dead-key-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Real dead-key layouts
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: 0
+    steps:
+      # HEAD is the check, HEAD~1 is the fix and HEAD~2 is the commit the fix is based on.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+
+      - name: Show what is compared
+        run: |
+          git log --oneline -3
+          rustc -Vv
+          # The check must run the code of the fix, not something else.
+          git diff --exit-code HEAD~1 HEAD -- winit-win32/src/keyboard_layout.rs
+
+      - name: Build
+        run: cargo test -p winit-win32 --lib --no-run
+
+      - name: Run
+        env:
+          DEAD_KEY_CHECK: load-layouts
+        run: |
+          cargo test -p winit-win32 --lib -- --ignored --exact --nocapture --test-threads=1 \
+            dead_key_check::dead_key_check | tee dead-key-check.txt
+          # A test that was filtered out or skipped also exits with 0.
+          grep -q '^RESULT: PASS' dead-key-check.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '```'
+            cat dead-key-check.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
