@@ -1,0 +1,4 @@
+# escape=`
+FROM mcr.microsoft.com/windows/servercore:ltsc2025-KB5122871-amd64
+COPY probe.ps1 C:\me\probe.ps1
+ENTRYPOINT ["powershell", "-NoProfile", "-Command", "while ($true) { Start-Sleep 3600 }"]

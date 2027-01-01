@@ -1,0 +1,312 @@
+diff --git a/docs/changes.md b/docs/changes.md
+index 8b8aeb7..eb7c6cd 100644
+--- a/docs/changes.md
++++ b/docs/changes.md
+@@ -9,7 +9,7 @@ What each release changed. Dates are in UTC: the day each release was published
+ - On Linux and macOS, `vfox install php@8.4 --as web` builds the release selected by the plugin and installs it under the copy's name.
+ - On Linux and macOS, `vfox link --detect php` links the folder of a version that mise installed, such as `installs/php/8.3.26`. Before, it linked mise's `installs/php/8`, which mise moves to the newest 8.x, so the PHP behind the linked version changed ([#64](https://github.com/version-fox/vfox-php/issues/64)).
+ - On Linux and macOS, PHP 8.1 to 8.4 build on a machine that already has a PHP on `PATH`. `make` used that PHP to write `Zend/zend_vm_opcodes.h` again, and the build stopped with `error: operator '==' has no left operand`. The build now uses the files that the source tarball ships ([#67](https://github.com/version-fox/vfox-php/issues/67)).
+-- Windows: PHP installs when the path of the install folder has a letter that is not ASCII, an apostrophe or a `%`, as in `C:\Users\José` and `C:\Users\O'Brien`. The install failed there with messages that blamed the Visual C++ Redistributable or the Composer download. When the path has a letter that the system code page of Windows does not have, PHP does not find its `php.ini`, and the install now says so ([#47](https://github.com/version-fox/vfox-php/issues/47)).
++- Windows: PHP installs when the path of the install folder has a letter that is not ASCII, an apostrophe, a `%` or a `^`, as in `C:\Users\José` and `C:\Users\O'Brien`. The install failed there with messages that blamed the Visual C++ Redistributable or the Composer download. When the path has a letter that the system code page of Windows does not have, PHP does not find its `php.ini`, and with a `;` or the name of a variable such as `%TEMP%` in the path, it does not start. The install now names the folder in these cases ([#47](https://github.com/version-fox/vfox-php/issues/47)).
+ 
+ ## 0.3.5 (2026-12-07)
+ 
+diff --git a/docs/development.md b/docs/development.md
+index 94bce5f..6622e49 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -48,7 +48,7 @@ vfox loads `metadata.lua`, calls a hook when a command needs it, and puts `PLUGI
+ - An unknown version is refused by name: `PHP version not found: <version>`. The E2E suites check that message.
+ - `lib/releases.lua` fails with `No PHP releases found for <os>/<arch>` when a platform has no builds, which is how Windows on ARM reports itself.
+ - The Windows list has a TS and an NTS entry for each release. The TS entry sorts first, which is why a line picks TS and `latest` is TS.
+-- On Windows, vfox 1.0.13 and later hand `os.execute` and `io.popen` commands to `cmd /d /c <command>`, and mise hands them to `cmd /s /c "<command>"`. `cmd.exe` takes the first and the last quote off a line that starts with a quote, so the two read such a line differently. Start a command with a word, as `call "<batch file>"` does, never with a quoted path. Measured on Windows with vfox 1.1.0 and mise 2026.12.4: `""<path>""` fails under mise when the path holds a space (`'""C:\dir' is not recognized`), and when it does not, the batch file runs with a wrong `%~dp0`; `"<path>"` fails under vfox when the path holds parentheses or an `&`; `call "<path>"` ran the batch file under both, in every folder that was tried, and brought its exit status back.
++- On Windows, vfox 1.0.13 and later hand `os.execute` and `io.popen` commands to `cmd /d /c <command>`, and mise hands them to `cmd /s /c "<command>"`. `cmd.exe` takes the first and the last quote off a line that starts with a quote, so the two read such a line differently. Start a batch file with `@"<batch file>"`, never with the quoted path alone. Measured on Windows with vfox 1.1.0 and mise 2026.12.4: `""<path>""` fails under mise when the path holds a space (`'""C:\dir' is not recognized`), and when it does not, the batch file runs with a wrong `%~dp0`; `"<path>"` fails under vfox when the path holds parentheses or an `&`; `call "<path>"` ran the batch file under both and brought its exit status back, but it doubles every `^` of the path, so it does not find a folder such as `a^b`. `@"<path>"` does the same without that.
+ - mise's `http.get` returns the body as text, decoded as UTF-8, which rewrites every byte that is not valid UTF-8. Fetch an executable with `http.download_file`, which writes the bytes as they arrive: vfox returns the reason a download failed, and mise raises it. mise's Lua on Windows also opens a file in text mode unless its mode holds a `b`, which turns every LF into CRLF. A file that must reach the disk as it was downloaded, such as the Composer installer that PHP hashes, is written with `util.write_binary_file`. The batch files are text, and a text-mode write is what they should get: `cmd.exe` reads CRLF.
+ - `PreUse` returns the installed name, or the version as typed when nothing installed matches. Returning nil would leave the choice to vfox's prefix match over all installed names, which would take a `-zts` build for `8.4`.
+ 
+@@ -62,7 +62,7 @@ go test -short -count=1 -v ./...                                # every unit tes
+ go test -short -count=1 -v -run 'TestLua/hooks_test.lua' ./lua  # one Lua file
+ ```
+ 
+-`hooks_test.lua` replaces the HTTP client and the JSON and HTML modules, then checks what the hooks return, including the Windows release list with its NTS builds, the museum address of the oldest source releases, and what `PreUse` picks among the installed names. `windows_test.lua` checks the Windows install: the runtime (the registry query and the version it records, the toolset that built `php.exe`, the download, the signature check of the installer, its exit codes, and the x86 record), the php.ini, the Composer installer, which must reach the disk as the bytes that were downloaded even where a file translates line breaks as Windows does, and its sha384 check, the quoting of paths that hold spaces, and install paths with letters that are not ASCII, an apostrophe or a `%`. `post_install_test.lua` checks the Linux and macOS compile step: what it asks the build for, and the versions it refuses. `pre_uninstall_test.lua` checks the step that removes a PHP build. `php_build_test.lua` checks the build on a fake machine: the options of each PHP version, the macOS formulae and the OpenSSL that it picks, the Linux build dependencies and the packages that provide them, the build directory of an install path with spaces, the steps of a build and the removal of a failed one, and Composer. The fake machine answers the commands that check it, and records the commands that build PHP. `php_build_brew_test.lua` checks the options against the Homebrew of a Mac, and does nothing on other systems. `detect_test.lua` checks which PHP installs on the machine are found, how they are named, and which are left alone: shared system folders, shims, vfox's own installs, and a PHP that does not answer `php -v`. The container suites are described in [E2E tests](e2e.md).
++`hooks_test.lua` replaces the HTTP client and the JSON and HTML modules, then checks what the hooks return, including the Windows release list with its NTS builds, the museum address of the oldest source releases, and what `PreUse` picks among the installed names. `windows_test.lua` checks the Windows install: the runtime (the registry query and the version it records, the toolset that built `php.exe`, the download, the signature check of the installer, its exit codes, and the x86 record), the php.ini, the Composer installer, which must reach the disk as the bytes that were downloaded even where a file translates line breaks as Windows does, and its sha384 check, the quoting of paths that hold spaces, and install paths with letters that are not ASCII, an apostrophe, a `%` or a `^`, and the folders that PHP cannot use. `post_install_test.lua` checks the Linux and macOS compile step: what it asks the build for, and the versions it refuses. `pre_uninstall_test.lua` checks the step that removes a PHP build. `php_build_test.lua` checks the build on a fake machine: the options of each PHP version, the macOS formulae and the OpenSSL that it picks, the Linux build dependencies and the packages that provide them, the build directory of an install path with spaces, the steps of a build and the removal of a failed one, and Composer. The fake machine answers the commands that check it, and records the commands that build PHP. `php_build_brew_test.lua` checks the options against the Homebrew of a Mac, and does nothing on other systems. `detect_test.lua` checks which PHP installs on the machine are found, how they are named, and which are left alone: shared system folders, shims, vfox's own installs, and a PHP that does not answer `php -v`. The container suites are described in [E2E tests](e2e.md).
+ 
+ ## Local checks
+ 
+diff --git a/docs/e2e.md b/docs/e2e.md
+index 5df3d8c..caed8fb 100644
+--- a/docs/e2e.md
++++ b/docs/e2e.md
+@@ -89,7 +89,7 @@ On Linux, one more container installs PHP 8.3 with mise, with the checkout linke
+ 
+ On Windows, one more container installs the Visual C++ runtime of Visual Studio 2022 (14.44) first, with the installer from Microsoft. That is the runtime that earlier versions of the plugin installed on a machine that had none. PHP 8.6 is built with 14.51 and does not start with it. The run checks that the registry records the runtime with the `Installed` and `Minor` values that the plugin reads, that `vfox install php@latest` takes it for too old and installs the latest over it (the output shows the helper), that the registry then records a newer runtime, and that PHP starts and passes the checks of step 6. The other runs start with no runtime, so they never read a recorded one.
+ 
+-On Windows, one more container installs the latest PHP in `C:\José`, `C:\O'Brien` and `C:\a%b`. The code page of its console is 65001, the only one that a container accepts without a terminal. After each install, `php.exe`, started from another folder, loads `openssl` and runs Composer. The system code page of the image does not have the letters of `C:\张伟`, so the install there must fail with the message that names the folder.
++On Windows, one more container installs the latest PHP in `C:\José`, `C:\O'Brien`, `C:\a%b` and `C:\a^b`. The code page of its console is 65001, the only one that a container accepts without a terminal. After each install, `php.exe`, started from another folder, loads `openssl` and runs Composer. The system code page of the image does not have the letters of `C:\张伟`, so the install there must fail with the message that names the folder.
+ 
+ On Windows, two more containers install the latest PHP with mise instead of vfox, with the checkout linked as the plugin under the name `php-checkout` (`mise plugins link php-checkout C:\plugin`). It is not linked as `php`, because mise has a `php` plugin built in, which a folder of that name overrides, with a warning: if mise changed that, the runs could test another plugin and still pass. mise runs the plugin on another Lua than vfox does, and three bugs showed under mise only, which the runs of vfox could not see: the Composer installer written with CRLF line breaks, so that its sha384 failed; the installer of the runtime damaged by the UTF-8 decoding that mise's `http.get` applies to a body; and batch files that `cmd.exe` could not start from a path with a space. One container has no Visual C++ runtime, and mise keeps its files in a folder with no space. The other has the runtime of Visual Studio 2022 (14.44) and a folder with a space. Each checks that the install ran the helper, that the registry then records 14.50 or later (the runtime of Visual Studio 2026), and that PHP starts under `mise exec` with `PHP_ZTS` equal to 1, `openssl` loaded, the `php.ini` that the plugin wrote, and `composer` working. The checks that follow the install run the version that it made, by its number, and not `latest`: `mise exec php-checkout@latest` asks the plugin for all its releases on every call, which are requests to windows.php.net, and mise allows them 3 seconds and no retry. When the answer is slow, mise runs the command with no PHP on the PATH, so a check would fail for a slow server, not for the plugin. The same holds for the job below. They share the image of the other runs, so they add no download of the base image and no build.
+ 
+diff --git a/docs/platforms.md b/docs/platforms.md
+index a156f42..88f4c91 100644
+--- a/docs/platforms.md
++++ b/docs/platforms.md
+@@ -67,7 +67,7 @@ Windows needs no compiler. The builds load the Microsoft Visual C++ v14 Redistri
+ 
+ Install paths may hold spaces, as a Windows user profile often does. The plugin quotes them: CI installs into `C:\vfox home`.
+ 
+-They may also hold letters that are not ASCII, apostrophes and `%`, as in `C:\Users\José` and `C:\Users\O'Brien`. The system code page of Windows must have the letters: on an English Windows, `C:\Users\José` works and `C:\Users\张伟` does not, because PHP does not find the `php.ini` in that folder. The install then stops and names the folder, see [troubleshooting](troubleshooting.md#php-cannot-load-its-phpini-and-extensions-from-path). A `^`, a `;` or the name of a variable between two `%`, such as `%TEMP%`, does not work in the path: the install stops with `php.exe does not start`.
++They may also hold letters that are not ASCII, apostrophes, `%` and `^`, as in `C:\Users\José` and `C:\Users\O'Brien`. The system code page of Windows must have the letters: on an English Windows, `C:\Users\José` works and `C:\Users\张伟` does not, because PHP does not find the `php.ini` in that folder. The install then stops and names the folder, see [troubleshooting](troubleshooting.md#php-cannot-load-its-phpini-and-extensions-from-path). A `;` or the name of a variable between two `%`, such as `%TEMP%`, does not work in the path. The install [names the folder](troubleshooting.md#php-does-not-start-from-path) there too.
+ 
+ If you start `php.exe` yourself and Windows reports that `VCRUNTIME140.dll` was not found, the Redistributable is missing for that PHP. Install the build named above, then run `php.exe` again.
+ 
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 3bc5fd8..2e4389b 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -107,6 +107,10 @@ vfox config storage.sdkPath "C:\vfox-sdks"
+ 
+ With mise, set `MISE_DATA_DIR` to such a folder instead.
+ 
++### `PHP does not start from <path>`
++
++The path of the install folder holds a `;`, or the name of a variable between two `%`, such as `%TEMP%`. `php.exe` does not find its own DLL in a folder with a `;`, and `cmd.exe` replaces the variable. Give vfox a folder without them, as above, and install PHP again.
++
+ ### `The code execution cannot proceed because VCRUNTIME140.dll was not found`
+ 
+ Windows shows this when you start `php.exe` yourself and the Visual C++ Redistributable is missing for that PHP. Install the x64 build from [Microsoft](https://aka.ms/vc14/vc_redist.x64.exe), or `vc_redist.x86.exe` for x86 PHP, and run PHP again. The plugin installs the Redistributable during `vfox install`.
+diff --git a/docs/zh-CN/changes.md b/docs/zh-CN/changes.md
+index 0a29128..da5a37c 100644
+--- a/docs/zh-CN/changes.md
++++ b/docs/zh-CN/changes.md
+@@ -9,7 +9,7 @@
+ - 在 Linux 和 macOS 上，`vfox install php@8.4 --as web` 会编译插件选定的发布版本，并以指定的副本名安装。
+ - 在 Linux 和 macOS 上，对于 mise 安装的版本，`vfox link --detect php` 现在链接该版本自己的文件夹，例如 `installs/php/8.3.26`。此前它链接的是 mise 的 `installs/php/8`，而 mise 会让它指向最新的 8.x，所以已链接的版本背后的 PHP 会改变（[#64](https://github.com/version-fox/vfox-php/issues/64)）。
+ - 在 Linux 和 macOS 上，`PATH` 上已有 PHP 的机器现在可以构建 PHP 8.1 到 8.4。此前 `make` 会用那个 PHP 重新生成 `Zend/zend_vm_opcodes.h`，构建因 `error: operator '==' has no left operand` 而停止。现在构建使用源码包自带的文件（[#67](https://github.com/version-fox/vfox-php/issues/67)）。
+-- Windows：安装文件夹的路径含有非 ASCII 字符、撇号或 `%` 时，例如 `C:\Users\José` 和 `C:\Users\O'Brien`，现在可以安装 PHP。此前安装会失败，错误信息却归咎于 Visual C++ Redistributable 或 Composer 的下载。如果路径含有 Windows 系统代码页中没有的字符，PHP 找不到它的 `php.ini`，现在安装会说明这一点（[#47](https://github.com/version-fox/vfox-php/issues/47)）。
++- Windows：安装文件夹的路径含有非 ASCII 字符、撇号、`%` 或 `^` 时，例如 `C:\Users\José` 和 `C:\Users\O'Brien`，现在可以安装 PHP。此前安装会失败，错误信息却归咎于 Visual C++ Redistributable 或 Composer 的下载。如果路径含有 Windows 系统代码页中没有的字符，PHP 找不到它的 `php.ini`；如果路径含有 `;` 或 `%TEMP%` 这样的变量名，PHP 无法启动。现在安装会在这些情况下指出该文件夹（[#47](https://github.com/version-fox/vfox-php/issues/47)）。
+ 
+ ## 0.3.5（2026-12-07）
+ 
+diff --git a/docs/zh-CN/development.md b/docs/zh-CN/development.md
+index c3b0766..50d1f35 100644
+--- a/docs/zh-CN/development.md
++++ b/docs/zh-CN/development.md
+@@ -48,7 +48,7 @@ vfox 会加载 `metadata.lua`，在某个命令需要时调用对应的 hook，
+ - 未知版本会被按名字拒绝：`PHP version not found: <version>`。端到端套件会检查这条消息。
+ - 某个平台没有任何构建时，`lib/releases.lua` 会报 `No PHP releases found for <os>/<arch>`，Windows on ARM 就是这样报错的。
+ - Windows 列表中每个发布版本都有 TS 和 NTS 两项。TS 排在前面，所以版本系列选的是 TS，`latest` 也是 TS。
+-- 在 Windows 上，vfox 1.0.13 及以后的版本把 `os.execute` 和 `io.popen` 的命令交给 `cmd /d /c <命令>`，mise 则交给 `cmd /s /c "<命令>"`。`cmd.exe` 会去掉以引号开头的命令行的第一个和最后一个引号，所以两者对这样的命令行解读不同。命令要以单词开头，如 `call "<批处理文件>"`，不要以带引号的路径开头。在 Windows 上用 vfox 1.1.0 和 mise 2026.12.4 实测：`""<路径>""` 在 mise 下路径含空格时失败（`'""C:\dir' is not recognized`），不含空格时批处理虽能运行，但里面的 `%~dp0` 是错的；`"<路径>"` 在 vfox 下路径含括号或 `&` 时失败；`call "<路径>"` 在两者下、试过的每个目录里都能运行批处理，并带回它的退出码。
++- 在 Windows 上，vfox 1.0.13 及以后的版本把 `os.execute` 和 `io.popen` 的命令交给 `cmd /d /c <命令>`，mise 则交给 `cmd /s /c "<命令>"`。`cmd.exe` 会去掉以引号开头的命令行的第一个和最后一个引号，所以两者对这样的命令行解读不同。请用 `@"<批处理文件>"` 启动批处理文件，不要以带引号的路径开头。在 Windows 上用 vfox 1.1.0 和 mise 2026.12.4 实测：`""<路径>""` 在 mise 下路径含空格时失败（`'""C:\dir' is not recognized`），不含空格时批处理虽能运行，但里面的 `%~dp0` 是错的；`"<路径>"` 在 vfox 下路径含括号或 `&` 时失败；`call "<路径>"` 在两者下都能运行批处理并带回它的退出码，但它会把路径中的每个 `^` 加倍，所以找不到 `a^b` 这样的文件夹。`@"<路径>"` 同样可行，而且没有这个问题。
+ - mise 的 `http.get` 以 UTF-8 解码并返回文本，会改写每个不是有效 UTF-8 的字节。可执行文件要用 `http.download_file` 下载，它按字节原样写入：下载失败时 vfox 返回原因，mise 则抛出错误。mise 在 Windows 上的 Lua 在模式里没有 `b` 时以文本模式打开文件，这会把每个 LF 变成 CRLF。必须按下载到的原始字节落盘的文件，例如由 PHP 做哈希的 Composer 安装器，用 `util.write_binary_file` 写入。批处理文件是文本，应当以文本模式写入：`cmd.exe` 读取的是 CRLF。
+ - `PreUse` 返回已安装的名字；没有匹配时返回用户写的版本。返回 nil 就会交给 vfox 对所有已安装名字做前缀匹配，那样 `8.4` 可能选中 `-zts` 构建。
+ 
+@@ -62,7 +62,7 @@ go test -short -count=1 -v ./...                                # 全部单元
+ go test -short -count=1 -v -run 'TestLua/hooks_test.lua' ./lua  # 单个 Lua 文件
+ ```
+ 
+-`hooks_test.lua` 会替换 HTTP 客户端以及 JSON 和 HTML 模块，然后检查 hook 的返回值，包括带 NTS 构建的 Windows 发布列表、最旧源码发布版本的 museum 地址，以及 `PreUse` 在已安装名字中的选择。`windows_test.lua` 检查 Windows 上的安装：运行库（注册表查询及其记录的版本、构建 `php.exe` 的工具集、下载、安装器的签名核对、退出码以及 x86 的记录）、php.ini、Composer 安装器（即使文件像在 Windows 上那样转换换行符，它也必须按下载到的原始字节写入磁盘）及其 sha384 校验、带空格路径的引号，以及含有非 ASCII 字符、撇号或 `%` 的安装路径。`post_install_test.lua` 检查 Linux 和 macOS 的编译步骤：向构建要求什么，以及拒绝哪些版本。`pre_uninstall_test.lua` 检查删除 PHP 构建的步骤。`php_build_test.lua` 在假机器上检查构建（`lib/php_build.lua`）：各 PHP 版本的选项、macOS 的 formula 及选中的 OpenSSL、Linux 的构建依赖及提供它们的软件包、带空格安装路径的构建目录、构建的各个步骤和失败后的清理，以及 Composer。假机器回答检查机器的命令，并记录编译 PHP 的命令。`php_build_brew_test.lua` 在 Mac 上把选项与 Homebrew 对照，在其他系统上什么也不做。`detect_test.lua` 检查能找到机器上哪些 PHP 安装、如何为它们命名，以及哪些不纳入：共享的系统目录、shims、vfox 自己的安装，以及不回应 `php -v` 的 PHP。容器套件见 [E2E 测试](e2e.md)。
++`hooks_test.lua` 会替换 HTTP 客户端以及 JSON 和 HTML 模块，然后检查 hook 的返回值，包括带 NTS 构建的 Windows 发布列表、最旧源码发布版本的 museum 地址，以及 `PreUse` 在已安装名字中的选择。`windows_test.lua` 检查 Windows 上的安装：运行库（注册表查询及其记录的版本、构建 `php.exe` 的工具集、下载、安装器的签名核对、退出码以及 x86 的记录）、php.ini、Composer 安装器（即使文件像在 Windows 上那样转换换行符，它也必须按下载到的原始字节写入磁盘）及其 sha384 校验、带空格路径的引号，含有非 ASCII 字符、撇号、`%` 或 `^` 的安装路径，以及 PHP 无法使用的文件夹。`post_install_test.lua` 检查 Linux 和 macOS 的编译步骤：向构建要求什么，以及拒绝哪些版本。`pre_uninstall_test.lua` 检查删除 PHP 构建的步骤。`php_build_test.lua` 在假机器上检查构建（`lib/php_build.lua`）：各 PHP 版本的选项、macOS 的 formula 及选中的 OpenSSL、Linux 的构建依赖及提供它们的软件包、带空格安装路径的构建目录、构建的各个步骤和失败后的清理，以及 Composer。假机器回答检查机器的命令，并记录编译 PHP 的命令。`php_build_brew_test.lua` 在 Mac 上把选项与 Homebrew 对照，在其他系统上什么也不做。`detect_test.lua` 检查能找到机器上哪些 PHP 安装、如何为它们命名，以及哪些不纳入：共享的系统目录、shims、vfox 自己的安装，以及不回应 `php -v` 的 PHP。容器套件见 [E2E 测试](e2e.md)。
+ 
+ ## 本地检查
+ 
+diff --git a/docs/zh-CN/e2e.md b/docs/zh-CN/e2e.md
+index b6c3928..1c83d74 100644
+--- a/docs/zh-CN/e2e.md
++++ b/docs/zh-CN/e2e.md
+@@ -89,7 +89,7 @@ go test -v -timeout 55m -run 'TestE2E/mise' .\windows   # 只运行用 mise 的
+ 
+ 在 Windows 上，另外还有一个容器会先用 Microsoft 的安装程序装上 Visual Studio 2022 的 Visual C++ 运行库（14.44）。更早版本的插件在没有运行库的机器上装的就是这个运行库。PHP 8.6 由 14.51 构建，用它无法启动。这次运行检查：注册表是否用插件所读的 `Installed` 和 `Minor` 值记录了该运行库；`vfox install php@latest` 是否判定它太旧并在其上安装最新版（安装的输出中会显示助手脚本）；之后注册表是否记录了更新的运行库；PHP 能否启动并通过第 6 步的检查。其他运行都从没有运行库开始，所以从不读取已记录的运行库。
+ 
+-在 Windows 上，另外还有一个容器把最新的 PHP 安装到 `C:\José`、`C:\O'Brien` 和 `C:\a%b`。它的控制台代码页是 65001，没有终端的容器只接受这一个代码页。每次安装之后，从另一个文件夹启动的 `php.exe` 都能加载 `openssl` 并运行 Composer。镜像的系统代码页没有 `C:\张伟` 中的字符，所以那里的安装必须失败，并给出指明该文件夹的错误信息。
++在 Windows 上，另外还有一个容器把最新的 PHP 安装到 `C:\José`、`C:\O'Brien`、`C:\a%b` 和 `C:\a^b`。它的控制台代码页是 65001，没有终端的容器只接受这一个代码页。每次安装之后，从另一个文件夹启动的 `php.exe` 都能加载 `openssl` 并运行 Composer。镜像的系统代码页没有 `C:\张伟` 中的字符，所以那里的安装必须失败，并给出指明该文件夹的错误信息。
+ 
+ 在 Windows 上，另外还有两个容器不用 vfox，而是用 mise 安装最新的 PHP，插件就是当前检出，用 `mise plugins link php-checkout C:\plugin` 以 `php-checkout` 这个名字链接。不用 `php` 这个名字，因为 mise 内置了一个 `php` 插件，同名文件夹会覆盖它并给出警告：如果 mise 改变了这一点，这些运行可能去测了另一个插件却仍然通过。mise 运行插件所用的 Lua 与 vfox 不同，有三个 bug 只在 mise 下出现，vfox 的运行看不到：Composer 安装器被写成 CRLF 换行，导致 sha384 校验失败；运行库的安装器被 mise 的 `http.get` 按 UTF-8 解码而损坏；以及 `cmd.exe` 无法从含空格的路径启动批处理文件。一个容器没有 Visual C++ 运行库，mise 把文件放在不含空格的文件夹里；另一个容器有 Visual Studio 2022 的运行库（14.44），文件夹含空格。每个容器检查：安装是否运行了助手脚本，注册表随后是否记录了 14.50 或更新的版本（Visual Studio 2026 的运行库），以及 PHP 能否在 `mise exec` 下启动，且 `PHP_ZTS` 为 1、已加载 `openssl`、`php.ini` 是插件写入的那个、`composer` 能运行。安装之后的检查按安装所得的版本号运行，而不是用 `latest`：`mise exec php-checkout@latest` 每次调用都会向插件索取全部发布版本，也就是向 windows.php.net 发请求，而 mise 只给这些请求 3 秒，且不重试。响应慢时，mise 会在 PATH 里没有 PHP 的情况下直接运行命令，于是检查会因为服务器慢而失败，而不是因为插件有问题。下面的 job 也是如此。它们与其他运行共用同一个镜像，所以既不用再下载基础镜像，也不用再构建。
+ 
+diff --git a/docs/zh-CN/platforms.md b/docs/zh-CN/platforms.md
+index 6860871..93df9f9 100644
+--- a/docs/zh-CN/platforms.md
++++ b/docs/zh-CN/platforms.md
+@@ -67,7 +67,7 @@ Windows 不需要编译器。这些构建会加载 Microsoft Visual C++ v14 Redi
+ 
+ 安装路径可能含有空格，Windows 的用户目录常常如此。插件会给路径加引号；CI 就安装到 `C:\vfox home`。
+ 
+-路径也可以含有非 ASCII 字符、撇号和 `%`，例如 `C:\Users\José` 和 `C:\Users\O'Brien`。这些字符必须在 Windows 的系统代码页中：在英文版 Windows 上，`C:\Users\José` 可用，`C:\Users\张伟` 不可用，因为 PHP 找不到该文件夹中的 `php.ini`。此时安装会停止并指出该文件夹，见[问题排查](troubleshooting.md#php-cannot-load-its-phpini-and-extensions-from-path)。路径中不能含有 `^`、`;`，也不能含有两个 `%` 之间的变量名（例如 `%TEMP%`）：安装会停止，并提示 `php.exe does not start`。
++路径也可以含有非 ASCII 字符、撇号、`%` 和 `^`，例如 `C:\Users\José` 和 `C:\Users\O'Brien`。这些字符必须在 Windows 的系统代码页中：在英文版 Windows 上，`C:\Users\José` 可用，`C:\Users\张伟` 不可用，因为 PHP 找不到该文件夹中的 `php.ini`。此时安装会停止并指出该文件夹，见[问题排查](troubleshooting.md#php-cannot-load-its-phpini-and-extensions-from-path)。路径中不能含有 `;`，也不能含有两个 `%` 之间的变量名（例如 `%TEMP%`）：此时安装也会[指出该文件夹](troubleshooting.md#php-does-not-start-from-path)。
+ 
+ 如果你自己启动 `php.exe` 时 Windows 提示找不到 `VCRUNTIME140.dll`，说明该 PHP 缺少这个运行库。请安装上面所说的构建，然后再次运行 `php.exe`。
+ 
+diff --git a/docs/zh-CN/troubleshooting.md b/docs/zh-CN/troubleshooting.md
+index 556fee9..3a993b2 100644
+--- a/docs/zh-CN/troubleshooting.md
++++ b/docs/zh-CN/troubleshooting.md
+@@ -107,6 +107,10 @@ vfox config storage.sdkPath "C:\vfox-sdks"
+ 
+ 使用 mise 时，请改为把 `MISE_DATA_DIR` 设为这样的文件夹。
+ 
++### `PHP does not start from <path>`
++
++安装文件夹的路径含有 `;`，或含有两个 `%` 之间的变量名，例如 `%TEMP%`。`php.exe` 在路径含 `;` 的文件夹中找不到它自己的 DLL，而 `cmd.exe` 会替换该变量。请按上文为 vfox 指定一个不含它们的文件夹，然后重新安装 PHP。
++
+ ### `The code execution cannot proceed because VCRUNTIME140.dll was not found`
+ 
+ 你自己启动 `php.exe` 时，如果该 PHP 缺少 Microsoft Visual C++ Redistributable，Windows 会显示这条提示。请从 [Microsoft](https://aka.ms/vc14/vc_redist.x64.exe) 安装 x64 版（x86 版 PHP 则安装 `vc_redist.x86.exe`），然后重新运行 PHP。`vfox install` 会在安装过程中补装它。
+diff --git a/hooks/post_install.lua b/hooks/post_install.lua
+index 5a6121c..5876434 100644
+--- a/hooks/post_install.lua
++++ b/hooks/post_install.lua
+@@ -146,17 +146,30 @@ local function toolset_minor(exe)
+     return minor
+ end
+ 
+--- Runs a batch file of dir, and returns its exit status. The command starts with call, not
+--- with a quote. cmd.exe takes off the first and the last quote of a /c command line that
++-- Runs a batch file of dir, and returns its exit status. The command starts with @, not with a
++-- quote. cmd.exe takes off the first and the last quote of a /c command line that
+ -- starts with one, and vfox and mise hand the line over differently: vfox runs cmd /d /c line,
+ -- and mise runs cmd /s /c "line". A line that starts with a quoted path, which holds a space,
+--- is read as intended by one of them only. A line that starts with call is run as it is written
+--- by both.
++-- is read as intended by one of them only. A line that starts with @ is run as it is written by
++-- both. call would do the same, but it doubles every ^ of the path.
+ -- The install path is not written into the batch files. cmd.exe reads a batch file in the code page
+ -- of the console, which garbles every letter that is not ASCII, and it expands a % in it. The batch
+ -- files name the files next to them with %~dp0, their own folder, which comes from the command line.
+ local function run_batch(dir, name)
+-    return os.execute('call "' .. dir .. "\\" .. name .. '"')
++    return os.execute('@"' .. dir .. "\\" .. name .. '"')
++end
++
++-- Stops with a message about the folder when the path holds something that keeps php.exe from
++-- starting: php.exe does not find its own DLL in a folder with a ; and cmd.exe replaces %NAME% in
++-- the command line. It is called after a failure, so a %NAME% that is no variable does no harm.
++local function blame_folder(path)
++    if path:find(";", 1, true) or path:find("%%[^%%]+%%") then
++        error(
++            "PHP does not start from "
++                .. path
++                .. ", probably because the path holds a ; or the name of a variable between two %. Use a folder without them, which vfox config storage.sdkPath <folder> sets (MISE_DATA_DIR in mise), and install PHP again. Composer was not installed."
++        )
++    end
+ end
+ 
+ -- Runs php.exe with arguments, from a batch file with this name, and returns true when it exits 0.
+@@ -263,6 +276,7 @@ local function install_vc_redist(path, arch, outdated)
+     local digits = status:match("%-?%d+")
+     local code = digits and tonumber(digits)
+     if code == nil then
++        blame_folder(path)
+         error("The Visual C++ Redistributable installer did not report how it ended. " .. manual)
+     end
+     if code == 100 then
+@@ -299,6 +313,7 @@ function InstallComposerForWin(path)
+         install_vc_redist(path, arch, outdated)
+     end
+     if not php_starts(path) then
++        blame_folder(path)
+         error(
+             string.format(
+                 "php.exe does not start. The PHP builds need the Microsoft Visual C++ v14 Redistributable (2015-2026): restart Windows and install PHP again. If it still fails, install the latest Redistributable from %s, or repair the Redistributable from Apps & Features. Composer was not installed.",
+diff --git a/tests/e2e/windows/e2e_test.go b/tests/e2e/windows/e2e_test.go
+index 5c2f9c7..2851203 100644
+--- a/tests/e2e/windows/e2e_test.go
++++ b/tests/e2e/windows/e2e_test.go
+@@ -222,19 +222,19 @@ func runOlderRuntime(ctx context.Context, t *testing.T, image string) {
+ }
+ 
+ // runFolderNames installs the latest PHP in folders that a Windows user name can lead to, one
+-// after the other: with a letter that is not ASCII, with an apostrophe and with a percent sign.
+-// The container has no Visual C++ runtime, so the first install runs the installer of the runtime
+-// from such a folder too. The console of these steps has the code page 65001, UTF-8, which is the
+-// only one that a container accepts without a terminal. The system code page of the image is 1252,
+-// which has the letters of José and not those of 张伟. PHP cannot use the last folder, and the
+-// install has to say so.
++// after the other: with a letter that is not ASCII, with an apostrophe, with a percent sign and
++// with a caret. The container has no Visual C++ runtime, so the first install runs the installer of
++// the runtime from such a folder too. The console of these steps has the code page 65001, UTF-8,
++// which is the only one that a container accepts without a terminal. The system code page of the
++// image is 1252, which has the letters of José and not those of 张伟. PHP cannot use the last
++// folder, and the install has to say so.
+ func runFolderNames(ctx context.Context, t *testing.T, image string) {
+ 	t.Helper()
+ 
+ 	s, cancel := startSession(ctx, t, image, "folder names", "folder-names")
+ 	defer cancel()
+ 
+-	for i, home := range []string{`C:\José`, `C:\O'Brien`, `C:\a%b`} {
++	for i, home := range []string{`C:\José`, `C:\O'Brien`, `C:\a%b`, `C:\a^b`} {
+ 		t.Logf("=== php@latest in %s ===", home)
+ 		install := checkFolderInstall(s, home)
+ 		if i == 0 {
+diff --git a/tests/windows_test.lua b/tests/windows_test.lua
+index 960c326..37c0ef3 100644
+--- a/tests/windows_test.lua
++++ b/tests/windows_test.lua
+@@ -251,14 +251,14 @@ local verify = assert(S.files[path .. "\\composer_verify.bat"])
+ assert(verify:find("=== 'ABCDEF'", 1, true), verify)
+ assert(verify:find("hash_file('sha384', $argv[1])", 1, true), verify)
+ assert(verify:sub(-#' "%~dp0composer-setup.php"') == ' "%~dp0composer-setup.php"', verify)
+--- Every batch file is called by its quoted path, so a path with spaces stays one argument for
+--- cmd.exe. The command starts with call, not with a quote: cmd.exe takes off the first and the
++-- Every batch file is started by its quoted path, so a path with spaces stays one argument for
++-- cmd.exe. The command starts with @, not with a quote: cmd.exe takes off the first and the
+ -- last quote of a command line that starts with one, and vfox and mise hand the line over
+ -- differently, so a line that starts with a quoted path breaks in one of them.
+ assert(#S.commands == 3, #S.commands)
+-assert(S.commands[1] == 'call "' .. path .. '\\php_start.bat"', S.commands[1])
+-assert(S.commands[2] == 'call "' .. path .. '\\composer_verify.bat"', S.commands[2])
+-assert(S.commands[3] == 'call "' .. path .. '\\composer_install.bat"', S.commands[3])
++assert(S.commands[1] == '@"' .. path .. '\\php_start.bat"', S.commands[1])
++assert(S.commands[2] == '@"' .. path .. '\\composer_verify.bat"', S.commands[2])
++assert(S.commands[3] == '@"' .. path .. '\\composer_install.bat"', S.commands[3])
+ for _, command in ipairs(S.commands) do
+     assert(
+         command:sub(1, 1) ~= '"',
+@@ -274,7 +274,7 @@ print("Windows PHP extension path substitution and composer install passed")
+ -- No batch file holds the install path, whatever the path is: cmd.exe reads a batch file in the code
+ -- page of the console and expands a % in it, and an apostrophe ends a string of the PHP code in it.
+ -- The runtime is not recorded here, so that every batch file is written.
+-for _, folder in ipairs({ "José", "张伟", "O'Brien", "a%b" }) do
++for _, folder in ipairs({ "José", "张伟", "O'Brien", "a%b", "a^b" }) do
+     local dir = "C:\\Users\\" .. folder .. "\\php"
+     reset({ registered = false })
+     post_install(dir)
+@@ -287,11 +287,11 @@ for _, folder in ipairs({ "José", "张伟", "O'Brien", "a%b" }) do
+     end
+     -- PHP loads a DLL by an absolute path only when the path is ASCII. Any other path gets "ext", and
+     -- there the install checks that PHP finds its php.ini and openssl.
+-    local is_ascii = folder == "O'Brien" or folder == "a%b"
++    local is_ascii = folder ~= "José" and folder ~= "张伟"
+     local value = is_ascii and "C:/Users/" .. folder .. "/php/ext" or "ext"
+     local text = S.files[dir .. "\\php.ini"]
+     assert(text:find('extension_dir = "' .. value .. '"\n', 1, true), text)
+-    assert(contains(S.commands, 'call "' .. dir .. '\\php_openssl.bat"') == not is_ascii, "the check of openssl")
++    assert(contains(S.commands, '@"' .. dir .. '\\php_openssl.bat"') == not is_ascii, "the check of openssl")
+     assert(batch_files == (is_ascii and 5 or 6), batch_files)
+ end
+ print("Windows keeps the install path out of the batch files")
+@@ -311,6 +311,25 @@ assert(not folder_message:find("Redistributable", 1, true), folder_message)
+ assert(#S.urls == 0, "Composer is not downloaded for a folder that PHP cannot use")
+ print("Windows names the folder when PHP cannot load its php.ini from it")
+ 
++-- php.exe does not start from a folder with a ; in its path, and cmd.exe replaces %NAME%. The install
++-- blames the folder, whether php.exe did not start or the batch file of the runtime did not run.
++for _, folder in ipairs({ "a;b", "a%TEMP%b" }) do
++    for _, state in ipairs({ { start_exit = 1 }, { registered = false, redist_status_file = false } }) do
++        reset(state)
++        folder_message = error_of(function()
++            post_install("C:\\Users\\" .. folder .. "\\php")
++        end)
++        assert(
++            folder_message:find("PHP does not start from C:\\Users\\" .. folder .. "\\php,", 1, true),
++            folder_message
++        )
++        assert(folder_message:find("vfox config storage.sdkPath", 1, true), folder_message)
++        assert(not folder_message:find("Redistributable", 1, true), folder_message)
++        assert(S.files["C:\\Users\\" .. folder .. "\\php\\php.ini"] == nil, "nothing may be written")
++    end
++end
++print("Windows names the folder when php.exe does not start from it")
++
+ -- An installer that does not match the published sha384 is never installed.
+ reset({ verify_exit = 1 })
+ fails(function()

@@ -1,0 +1,123 @@
+{
+ "name": "vfox windows container test",
+ "on": {
+  "push": {
+   "branches": [
+    "ci-vfox-windows"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "jobs": {
+  "after": {
+   "runs-on": "windows-latest",
+   "timeout-minutes": 40,
+   "steps": [
+    {
+     "uses": "actions/checkout@v6",
+     "with": {
+      "repository": "Noamcelermajer/vfox-php",
+      "ref": "fix/47-windows-install-folder-names",
+      "persist-credentials": false,
+      "path": "vfox-php",
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/checkout@v6",
+     "with": {
+      "persist-credentials": false,
+      "path": "me"
+     }
+    },
+    {
+     "run": "pwsh -NoProfile -File vfox-php/tests/e2e/windows/use-local-disk.ps1"
+    },
+    {
+     "uses": "actions/setup-go@v6",
+     "with": {
+      "go-version": "1.27.1",
+      "cache": false
+     }
+    },
+    {
+     "shell": "bash",
+     "working-directory": "vfox-php",
+     "run": "git apply --ignore-whitespace ../me/fix.patch && git diff --stat"
+    },
+    {
+     "shell": "bash",
+     "working-directory": "vfox-php/tests/e2e",
+     "run": "go test -v -timeout 35m -run TestE2E ./windows"
+    }
+   ]
+  },
+  "before": {
+   "runs-on": "windows-latest",
+   "timeout-minutes": 40,
+   "strategy": {
+    "fail-fast": false,
+    "matrix": {
+     "home": [
+      "caret"
+     ]
+    }
+   },
+   "env": {
+    "HOME_DIR": "${{ matrix.home }}",
+    "PYTHONUTF8": "1"
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@v6",
+     "with": {
+      "repository": "Noamcelermajer/vfox-php",
+      "ref": "fix/47-windows-install-folder-names",
+      "persist-credentials": false,
+      "path": "vfox-php",
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/checkout@v6",
+     "with": {
+      "persist-credentials": false,
+      "path": "me"
+     }
+    },
+    {
+     "run": "pwsh -NoProfile -File vfox-php/tests/e2e/windows/use-local-disk.ps1"
+    },
+    {
+     "uses": "actions/setup-go@v6",
+     "with": {
+      "go-version": "1.27.1",
+      "cache": false
+     }
+    },
+    {
+     "shell": "bash",
+     "working-directory": "vfox-php",
+     "run": "git apply --ignore-whitespace ../me/fix.patch && git diff --stat"
+    },
+    {
+     "shell": "bash",
+     "working-directory": "vfox-php",
+     "run": "git fetch -q https://github.com/version-fox/vfox-php main && git checkout FETCH_HEAD -- hooks lib && git diff --cached --stat"
+    },
+    {
+     "shell": "bash",
+     "working-directory": "vfox-php",
+     "run": "python - <<'E'\nimport os,re\np='tests/e2e/windows/e2e_test.go'; s=open(p,encoding='utf8',newline='').read()\ni=s.index('range []string{'); j=s.index('} {',i); s=s[:i]+('range []string{`C:\\\\a^b`' if os.environ['HOME_DIR']=='caret' else 'range []string{')+s[j:]\nif os.environ['HOME_DIR']!='caret': s=s.replace('\tcheckFolderRefused(s, `C:\\\\\u5f20\u4f1f`','\t// checkFolderRefused(s, `C:\\\\\u5f20\u4f1f`')\nopen(p,'w',encoding='utf8',newline='').write(s)\nE\ngit diff tests/e2e/windows/e2e_test.go | grep -E 'home := range|checkFolderRefused'"
+    },
+    {
+     "shell": "bash",
+     "working-directory": "vfox-php/tests/e2e",
+     "run": "go test -v -timeout 35m -run 'TestE2E/folder_names' ./windows"
+    }
+   ]
+  }
+ }
+}
