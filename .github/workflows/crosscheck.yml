@@ -1,0 +1,72 @@
+{
+ "name": "crosscheck",
+ "on": {
+  "push": {
+   "branches": [
+    "ci-crosscheck"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "jobs": {
+  "shck": {
+   "strategy": {
+    "fail-fast": false,
+    "matrix": {
+     "include": [
+      {
+       "os": "ubuntu-latest",
+       "ghc": "8.0",
+       "f": ""
+      },
+      {
+       "os": "ubuntu-latest",
+       "ghc": "8.10",
+       "f": ""
+      },
+      {
+       "os": "ubuntu-latest",
+       "ghc": "9.4.7",
+       "f": ""
+      },
+      {
+       "os": "ubuntu-latest",
+       "ghc": "latest",
+       "f": "--allow-newer"
+      },
+      {
+       "os": "macos-latest",
+       "ghc": "9.6.6",
+       "f": ""
+      }
+     ]
+    }
+   },
+   "runs-on": "${{ matrix.os }}",
+   "timeout-minutes": 45,
+   "steps": [
+    {
+     "uses": "actions/checkout@v6",
+     "with": {
+      "repository": "Noamcelermajer/shellcheck",
+      "ref": "fix-sc2164-and-list",
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "haskell-actions/setup@v2",
+     "with": {
+      "ghc-version": "${{ matrix.ghc }}"
+     }
+    },
+    {
+     "shell": "bash --noprofile --norc {0}",
+     "run": "\ngit log -1 --format=%h; ghc --version\nt() { cabal test ${{ matrix.f }} --test-show-details=always > ../$1.txt 2>&1; echo \"$1 exit=$?\"; echo \"  properties $(grep -ac '^=== prop_' ../$1.txt), ok $(grep -ac '^+++ OK' ../$1.txt)\"; grep -aB3 -E '^\\*\\*\\* Failed' ../$1.txt | grep -aE '^=== prop_' | cut -c1-120; grep -aE \"error:|warning:.*(unused|incomplete)|test suites\" ../$1.txt | sort | uniq -c | head -8; }\nt NEW\nF=src/ShellCheck/Analytics.hs; sed -i.bak 's/(fixWith \\$ fixFor t)/(fixWith [replaceEnd (getId t) params 0 \" || exit\"])/' $F; git diff --stat -- $F\nt OLD\n"
+    }
+   ]
+  }
+ }
+}
